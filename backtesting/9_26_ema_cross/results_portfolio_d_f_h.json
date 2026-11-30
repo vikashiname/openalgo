@@ -1,0 +1,178 @@
+{
+  "variant_a": {
+    "ALL": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5288943.72,
+      "net_profit_rs": 288943.72,
+      "return_pct": 5.78,
+      "max_drawdown_rs": 953723.58,
+      "max_drawdown_pct": 15.85,
+      "total_trades": 2250,
+      "win_rate": 55.56,
+      "profit_factor": 1.02,
+      "skipped_capacity": 1475,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 23.21
+    },
+    "LONG": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5438080.67,
+      "net_profit_rs": 438080.67,
+      "return_pct": 8.76,
+      "max_drawdown_rs": 889819.36,
+      "max_drawdown_pct": 14.4,
+      "total_trades": 1761,
+      "win_rate": 55.31,
+      "profit_factor": 1.04,
+      "skipped_capacity": 503,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 18.06
+    },
+    "SHORT": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5512115.83,
+      "net_profit_rs": 512115.83,
+      "return_pct": 10.24,
+      "max_drawdown_rs": 394018.4,
+      "max_drawdown_pct": 7.06,
+      "total_trades": 1195,
+      "win_rate": 55.9,
+      "profit_factor": 1.08,
+      "skipped_capacity": 266,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 13.01
+    }
+  },
+  "variant_d": {
+    "ALL": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5189875.44,
+      "net_profit_rs": 189875.44,
+      "return_pct": 3.8,
+      "max_drawdown_rs": 1020204.32,
+      "max_drawdown_pct": 17.39,
+      "total_trades": 2184,
+      "win_rate": 55.49,
+      "profit_factor": 1.01,
+      "skipped_capacity": 1149,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 23.2
+    },
+    "LONG": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5323161.7,
+      "net_profit_rs": 323161.7,
+      "return_pct": 6.46,
+      "max_drawdown_rs": 958674.3,
+      "max_drawdown_pct": 15.76,
+      "total_trades": 1663,
+      "win_rate": 55.92,
+      "profit_factor": 1.03,
+      "skipped_capacity": 368,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 17.48
+    },
+    "SHORT": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5484860.91,
+      "net_profit_rs": 484860.91,
+      "return_pct": 9.7,
+      "max_drawdown_rs": 500925.37,
+      "max_drawdown_pct": 9.03,
+      "total_trades": 1112,
+      "win_rate": 56.12,
+      "profit_factor": 1.08,
+      "skipped_capacity": 190,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 12.05
+    }
+  },
+  "variant_f": {
+    "ALL": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5784864.25,
+      "net_profit_rs": 784864.25,
+      "return_pct": 15.7,
+      "max_drawdown_rs": 989063.68,
+      "max_drawdown_pct": 16.08,
+      "total_trades": 1878,
+      "win_rate": 56.12,
+      "profit_factor": 1.07,
+      "skipped_capacity": 363,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 19.19
+    },
+    "LONG": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5429100.4,
+      "net_profit_rs": 429100.4,
+      "return_pct": 8.58,
+      "max_drawdown_rs": 1179862.4,
+      "max_drawdown_pct": 19.34,
+      "total_trades": 1252,
+      "win_rate": 55.83,
+      "profit_factor": 1.06,
+      "skipped_capacity": 82,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 13.56
+    },
+    "SHORT": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5429741.76,
+      "net_profit_rs": 429741.76,
+      "return_pct": 8.59,
+      "max_drawdown_rs": 301472.5,
+      "max_drawdown_pct": 5.43,
+      "total_trades": 844,
+      "win_rate": 56.4,
+      "profit_factor": 1.1,
+      "skipped_capacity": 63,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 9.09
+    }
+  },
+  "variant_h": {
+    "ALL": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5608014.93,
+      "net_profit_rs": 608014.93,
+      "return_pct": 12.16,
+      "max_drawdown_rs": 1063305.31,
+      "max_drawdown_pct": 17.56,
+      "total_trades": 1805,
+      "win_rate": 56.12,
+      "profit_factor": 1.06,
+      "skipped_capacity": 288,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 18.64
+    },
+    "LONG": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5308134.55,
+      "net_profit_rs": 308134.55,
+      "return_pct": 6.16,
+      "max_drawdown_rs": 1166764.69,
+      "max_drawdown_pct": 19.3,
+      "total_trades": 1180,
+      "win_rate": 56.02,
+      "profit_factor": 1.04,
+      "skipped_capacity": 55,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 12.77
+    },
+    "SHORT": {
+      "initial_capital_rs": 5000000.0,
+      "final_equity_rs": 5392636.55,
+      "net_profit_rs": 392636.55,
+      "return_pct": 7.85,
+      "max_drawdown_rs": 341485.26,
+      "max_drawdown_pct": 6.14,
+      "total_trades": 804,
+      "win_rate": 56.22,
+      "profit_factor": 1.09,
+      "skipped_capacity": 54,
+      "skipped_margin": 0,
+      "avg_capital_utilization_pct": 8.69
+    }
+  }
+}

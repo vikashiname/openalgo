@@ -1,0 +1,12 @@
+{
+  "strategy": "9_26_EMA_CROSS",
+  "pid": null,
+  "timestamp_ist": "2026-11-23 13:39:33 IST",
+  "timestamp_epoch": 1795421373.1760871,
+  "status": "STOPPED",
+  "mode": "SCANNER_ONLY",
+  "active_symbols_scanned": 0,
+  "signals_detected_total": 0,
+  "last_scan_time": "2026-11-23 13:39:33 IST",
+  "error_message": null
+}

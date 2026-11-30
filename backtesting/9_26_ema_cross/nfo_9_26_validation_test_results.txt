@@ -1,0 +1,63 @@
+test_01_all_206_symbols_discovered (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_01_all_206_symbols_discovered) ... ok
+test_02_reconciliation_table_completeness (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_02_reconciliation_table_completeness) ... ok
+test_03_original_31_is_strict_subset (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_03_original_31_is_strict_subset) ... ok
+test_04_data_availability_coverage (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_04_data_availability_coverage) ... ok
+test_05_ohlcv_data_integrity (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_05_ohlcv_data_integrity) ... ok
+test_06_duplicate_timestamp_handling (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_06_duplicate_timestamp_handling) ... ok
+test_07_contract_type_disclosure (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_07_contract_type_disclosure) ... ok
+test_08_lookahead_free_slice_isolation (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_08_lookahead_free_slice_isolation) ... ok
+test_09_baseline_file_preservation (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_09_baseline_file_preservation) ... ok
+test_10_alert_only_safety_boundary (test_nfo_206_expansion_verification.TestNFO206ExpansionVerification.test_10_alert_only_safety_boundary) ... ok
+test_gate_01_ha_close_formula (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_01_ha_close_formula) ... ok
+test_gate_02_ha_open_initial_candle (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_02_ha_open_initial_candle) ... ok
+test_gate_03_ha_open_recursive_formula (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_03_ha_open_recursive_formula) ... ok
+test_gate_04_ha_high_formula (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_04_ha_high_formula) ... ok
+test_gate_05_ha_low_formula (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_05_ha_low_formula) ... ok
+test_gate_06_continuity_across_slices (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_06_continuity_across_slices) ... ok
+test_gate_07_ha_strength_metrics (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_07_ha_strength_metrics) ... ok
+test_gate_08_opposing_wick_ratio (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_08_opposing_wick_ratio) ... ok
+test_gate_09_ha1_bullish_pass (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_09_ha1_bullish_pass) ... ok
+test_gate_10_ha1_bullish_reject_on_bear_ha (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_10_ha1_bullish_reject_on_bear_ha) ... ok
+test_gate_11_ha1_doji_rejection (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_11_ha1_doji_rejection) ... ok
+test_gate_12_ha1_bearish_pass (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_12_ha1_bearish_pass) ... ok
+test_gate_13_ha1_bearish_reject_on_bull_ha (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_13_ha1_bearish_reject_on_bull_ha) ... ok
+test_gate_14_ha2_bullish_pass (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_14_ha2_bullish_pass) ... ok
+test_gate_15_ha2_bullish_reject_on_mixed (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_15_ha2_bullish_reject_on_mixed) ... ok
+test_gate_16_ha2_bearish_pass (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_16_ha2_bearish_pass) ... ok
+test_gate_17_ha2_bearish_reject_on_mixed (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_17_ha2_bearish_reject_on_mixed) ... ok
+test_gate_18_ha2_duplicate_timestamp_rejection (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_18_ha2_duplicate_timestamp_rejection) ... ok
+test_gate_19_fail_closed_handling (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_19_fail_closed_handling) ... ok
+test_gate_20_execution_isolation_and_baseline_integrity (test_nfo_9_26_heikin_ashi_filter.TestHeikinAshiFilter20Gates.test_gate_20_execution_isolation_and_baseline_integrity) ... ok
+test_01_reconciliation_csv_exists_and_populated (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_01_reconciliation_csv_exists_and_populated)
+Verify reconciliation CSV contains all trades with required schema. ... ok
+test_02_model_2_exact_mathematical_reconciliation (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_02_model_2_exact_mathematical_reconciliation)
+Verify exact sum of categories equals total Model 2 PnL. ... ok
+test_03_time_exit_loss_analysis (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_03_time_exit_loss_analysis)
+Verify time exits analysis: 1,040 trades with negative bias. ... ok
+test_04_intrabar_same_bar_exit_identification (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_04_intrabar_same_bar_exit_identification)
+Verify that over 90% of trailing exits occurred on same bar as activation in original mode. ... ok
+test_05_exit_model_reproduction_json (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_05_exit_model_reproduction_json)
+Verify reproduction JSON has all configs and modes. ... ok
+test_06_chronological_portfolio_comparison (test_nfo_trailing_audit_regression.TestTrailingAuditRegression.test_06_chronological_portfolio_comparison)
+Verify Variant F beats Baseline and Variant H in portfolio simulation. ... ok
+test_01_lot_size_completeness_206_symbols (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_01_lot_size_completeness_206_symbols)
+Verify that all 206 symbols have valid non-zero lot sizes. ... ok
+test_02_trailing_stop_activation_threshold (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_02_trailing_stop_activation_threshold)
+Verify ₹10,000 activation threshold mechanics. ... ok
+test_03_trailing_floor_and_giveback_math (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_03_trailing_floor_and_giveback_math)
+Verify floor enforcement and trailing giveback math. ... ok
+test_04_ratchet_mechanics_never_lowers_stop (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_04_ratchet_mechanics_never_lowers_stop)
+Verify that trailing stop ratchets upward only and never moves down. ... ok
+test_05_conservative_intrabar_conflict_resolution (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_05_conservative_intrabar_conflict_resolution)
+Verify conservative intrabar assumption: adverse stop hit before favorable target. ... ok
+test_06_rupee_pnl_calculation_with_friction (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_06_rupee_pnl_calculation_with_friction)
+Verify accurate rupee PnL calculations for Long and Short. ... ok
+test_07_common_date_window_boundaries (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_07_common_date_window_boundaries)
+Verify common date window boundaries. ... ok
+test_08_results_json_all_eight_variants_present (test_nfo_trailing_exit_validation.TestTrailingExitValidation.test_08_results_json_all_eight_variants_present)
+Verify that results_trailing_exit_206.json contains all 8 variants across cohorts. ... ok
+
+----------------------------------------------------------------------
+Ran 44 tests in 0.102s
+
+OK

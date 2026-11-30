@@ -1,0 +1,23 @@
+{
+  "channels": {
+    "telegram": {
+      "enabled": true,
+      "bot_token": "${TELEGRAM_BOT_TOKEN}",
+      "chat_id": "${TELEGRAM_CHAT_ID}",
+      "retry_attempts": 3,
+      "retry_backoff_seconds": 2.0,
+      "timeout_seconds": 10
+    },
+    "desktop": {
+      "enabled": false,
+      "sound": "Submarine"
+    },
+    "console": {
+      "enabled": true
+    }
+  },
+  "filtering": {
+    "deduplicate_by_candle": true,
+    "max_alert_history": 1000
+  }
+}
