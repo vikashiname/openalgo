@@ -61,6 +61,7 @@ import pytz
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
+import requests
 
 # Load environment configuration
 try:
@@ -79,6 +80,8 @@ except ImportError:
 # Canonical Environment Config
 OPENALGO_HOST = os.getenv("OPENALGO_HOST", os.getenv("HOST_SERVER", "http://127.0.0.1:5000")).rstrip("/")
 OPENALGO_API_KEY = os.getenv("OPENALGO_API_KEY", "")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 # Standard NIFTY Parameters
 IST = pytz.timezone("Asia/Kolkata")
@@ -95,6 +98,66 @@ DEFAULT_STATE_FILE = Path(os.getenv("STATE_FILE", SCRIPT_DIR / "nifty_covered_ca
 DEFAULT_HEARTBEAT_FILE = Path(os.getenv("HEARTBEAT_FILE", SCRIPT_DIR / "nifty_covered_call_heartbeat.json"))
 
 logger = logging.getLogger("NiftyCoveredCallValidated")
+
+
+def send_telegram_alert(message: str, buttons: Optional[List[List[Dict[str, str]]]] = None) -> bool:
+    """
+    Dispatches formatted HTML alert message to Telegram channel/user if configured.
+    Non-blocking, non-fatal on failure.
+    """
+    token = os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN).strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID).strip()
+
+    clean_msg = (
+        message.replace("<b>", "")
+        .replace("</b>", "")
+        .replace("<code>", "")
+        .replace("</code>", "")
+        .replace("<i>", "")
+        .replace("</i>", "")
+    )
+
+    if not token or not chat_id:
+        logger.info(f"📢 [TELEGRAM ALERT - CONSOLE DISPATCH]\n{clean_msg}")
+        return True
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload: Dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": message,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": buttons}
+    else:
+        host_url = OPENALGO_HOST or "https://vikashiname.in"
+        payload["reply_markup"] = {
+            "inline_keyboard": [
+                [
+                    {"text": "⚡ Strategy Manager", "url": f"{host_url}/python"},
+                    {"text": "📊 Positionbook", "url": f"{host_url}/positionbook"},
+                ],
+                [
+                    {"text": "📖 Orderbook", "url": f"{host_url}/orderbook"},
+                    {"text": "📈 Trading Terminal", "url": f"{host_url}/trading"},
+                ],
+            ]
+        }
+
+    try:
+        resp = requests.post(url, json=payload, timeout=8)
+        if resp.status_code == 200:
+            logger.info("📱 Telegram alert successfully dispatched.")
+            return True
+        else:
+            logger.warning(f"Telegram API warning (HTTP {resp.status_code}): {resp.text}")
+            logger.info(f"📢 [FALLBACK ALERT]\n{clean_msg}")
+            return False
+    except Exception as e:
+        logger.warning(f"Telegram dispatch failed non-fatally: {e}")
+        logger.info(f"📢 [FALLBACK ALERT]\n{clean_msg}")
+        return False
 
 
 def get_current_ist() -> datetime:
@@ -226,6 +289,7 @@ class NiftyCoveredCallValidatedEngine:
                 logger.error(f"[!] Failed to connect OpenAlgo API client: {e}")
 
         self.running = True
+        self.latest_positions_ltp: Dict[str, float] = {}
 
         # State storage
         self.state: Dict[str, Any] = {
@@ -305,10 +369,17 @@ class NiftyCoveredCallValidatedEngine:
             return False, "Broker client unavailable (Fail Closed)", {}
 
         try:
-            # 1. Fetch Positionbook
-            pos_resp = self.client.positionbook()
-            if not isinstance(pos_resp, dict) or pos_resp.get("status") != "success":
-                return False, f"Failed to retrieve positionbook: {pos_resp}", {}
+            # 1. Fetch Positionbook (retry briefly if local state is active but book comes back empty)
+            active_local = self.state.get("active_position")
+            pos_resp = None
+            for attempt in range(3):
+                pos_resp = self.client.positionbook()
+                if not isinstance(pos_resp, dict) or pos_resp.get("status") != "success":
+                    return False, f"Failed to retrieve positionbook: {pos_resp}", {}
+                if not active_local or (pos_resp.get("data") or []):
+                    break
+                if attempt < 2:
+                    time.sleep(0.5)
 
             # DEFECT FIX 1: Verify Execution Environment Identity (Safe attribute access)
             resp_mode = pos_resp.get("mode")
@@ -341,6 +412,11 @@ class NiftyCoveredCallValidatedEngine:
 
             # 3. Analyze Positions
             positions = pos_resp.get("data", [])
+            self.latest_positions_ltp = {
+                str(p.get("symbol")): float(p.get("ltp", 0.0) or 0.0)
+                for p in (positions or [])
+                if p.get("symbol") and float(p.get("ltp", 0.0) or 0.0) > 0
+            }
             fno_positions = [
                 p for p in positions
                 if p.get("exchange") == "NFO" and "NIFTY" in p.get("symbol", "") and int(p.get("quantity", 0)) != 0
@@ -480,7 +556,8 @@ class NiftyCoveredCallValidatedEngine:
                 if closed_fut_rec is None or closed_call_rec is None or (local_put and closed_put_rec is None):
                     return False, (
                         f"Unverified Disappearance: Active contracts ({local_fut}, {local_call}) are absent "
-                        f"from positionbook without verified closed records (qty=0). Rejecting unverified FLAT sync (Fail Closed)."
+                        f"from positionbook (mode={resp_mode!r}, book_count={len(positions)}) without verified closed records (qty=0). "
+                        f"Rejecting unverified FLAT sync (Fail Closed)."
                     ), {}
 
                 if auto_sync_manual_exit:
@@ -515,6 +592,13 @@ class NiftyCoveredCallValidatedEngine:
                         f"🔄 [EXTERNAL MANUAL EXIT DETECTED] All active legs ({local_fut}, {local_call}) are FLAT on broker. "
                         f"Local strategy state reconciled to FLAT. Realized PnL: ₹{total_pnl:+,.2f} recorded (Reason: MANUAL_UI_EXIT)."
                     )
+                    self.send_telegram(
+                        f"🔄 <b>EXTERNAL MANUAL EXIT DETECTED & SYNCHRONIZED</b>\n\n"
+                        f"All active legs were closed on broker.\n"
+                        f"Local state reconciled to <b>FLAT</b>.\n"
+                        f"Realized PnL: ₹{total_pnl:+,.2f}\n"
+                        f"Strategy Cumulative PnL: ₹{self.state.get('total_realized_pnl', 0.0):+,.2f}"
+                    )
                     return True, "Reconciled Safe: External manual exit detected and synchronized to FLAT", {"status": "reconciled_flat", "trade_record": trade_record}
                 else:
                     return False, f"State Mismatch: Strategy has active position but both legs are FLAT on broker", {}
@@ -523,11 +607,21 @@ class NiftyCoveredCallValidatedEngine:
             if broker_fut is not None and broker_call is None:
                 msg = f"Asymmetric Exposure Hazard: Futures leg {local_fut} is active ({broker_fut.get('quantity')}x) but Call leg {local_call} is FLAT on broker! Naked Futures Risk."
                 logger.critical(f"🛑 [ASYMMETRIC EXPOSURE] {msg} Blocking automated normal exits.")
+                self.send_telegram(
+                    f"🚨 <b>CRITICAL ASYMMETRIC EXPOSURE HAZARD</b>\n\n"
+                    f"{msg}\n"
+                    f"Automated evaluation paused (Fail Closed) to prevent naked futures risk."
+                )
                 return False, f"State Mismatch: {msg}", {"hazard": "naked_futures", "broker_fut": broker_fut}
 
             if broker_fut is None and broker_call is not None:
                 msg = f"Asymmetric Exposure Hazard: Futures leg {local_fut} is FLAT on broker but Call leg {local_call} is active ({broker_call.get('quantity')}x)! Naked Short Call Risk."
                 logger.critical(f"🛑 [ASYMMETRIC EXPOSURE] {msg} Blocking automated normal exits.")
+                self.send_telegram(
+                    f"🚨 <b>CRITICAL ASYMMETRIC EXPOSURE HAZARD</b>\n\n"
+                    f"{msg}\n"
+                    f"Automated evaluation paused (Fail Closed) to prevent naked short call risk."
+                )
                 return False, f"State Mismatch: {msg}", {"hazard": "naked_call", "broker_call": broker_call}
 
             # Sub-case B3: Partial Quantity Mismatch / Partial Fill
@@ -678,26 +772,30 @@ class NiftyCoveredCallValidatedEngine:
                 logger.debug(f"Could not compute live ATM IV ({iv_err}); using default sigma {DEFAULT_SIGMA*100:.1f}%")
 
             best_delta_diff = float("inf")
-            selected_option = None
+            best_candidate = None
 
             for strike, sym, item in candidates:
                 d = calculate_bs_delta(spot, strike, dte, sigma=live_sigma)
                 diff = abs(d - self.target_delta)
                 if diff < best_delta_diff:
                     best_delta_diff = diff
-                    q = self.client.quotes(exchange="NFO", symbol=sym)
-                    ltp = float(q.get("data", {}).get("ltp", 0.0)) if isinstance(q, dict) else 0.0
-                    selected_option = {
-                        "symbol": sym,
-                        "strike": strike,
-                        "expiry": target_expiry,
-                        "dte": dte,
-                        "delta": d,
-                        "ltp": ltp,
-                        "lot_size": int(item.get("lotsize", 65)),
-                    }
+                    best_candidate = (strike, sym, item, d)
 
-            return selected_option
+            if not best_candidate:
+                return None
+
+            strike, sym, item, d = best_candidate
+            q = self.client.quotes(exchange="NFO", symbol=sym)
+            ltp = float(q.get("data", {}).get("ltp", 0.0)) if isinstance(q, dict) else 0.0
+            return {
+                "symbol": sym,
+                "strike": strike,
+                "expiry": target_expiry,
+                "dte": dte,
+                "delta": d,
+                "ltp": ltp,
+                "lot_size": int(item.get("lotsize", 65)),
+            }
 
         except Exception as e:
             logger.error(f"[!] Error finding target call option: {e}")
@@ -993,6 +1091,20 @@ class NiftyCoveredCallValidatedEngine:
 
         self.state["active_position"] = active_record
         self.save_state()
+
+        collar_str = f"\n🛡️ <b>Long Put:</b> <code>{put_symbol}</code> ({put_qty}x) @ ₹{actual_put_price:,.2f} (Delta: {active_record.get('put_delta', 0.0):.2f})" if (put_filled and put_symbol) else ""
+        net_credit = actual_call_price - (actual_put_price if (put_filled and put_symbol) else 0.0)
+        entry_alert = (
+            f"🟢 <b>NIFTY DEFENSIVE COLLAR ENTRY FILLED</b>\n\n"
+            f"<b>Mode:</b> <code>{self.mode}</code>\n"
+            f"📈 <b>Long Futures:</b> <code>{fut_symbol}</code> ({fut_qty}x) @ ₹{actual_fut_price:,.2f}\n"
+            f"📉 <b>Short Call:</b> <code>{opt_symbol}</code> ({opt_qty}x) @ ₹{actual_call_price:,.2f} (Delta: {active_record['call_delta']:.2f}){collar_str}\n"
+            f"💵 <b>Net Inflow:</b> ₹{net_credit:,.2f}/sh (₹{net_credit*fut_qty:,.2f}/lot)\n"
+            f"🎯 <b>Call Target:</b> ₹{active_record['target_price']:.2f} (90% decay)\n"
+            f"🛑 <b>Call Stop:</b> ₹{active_record['stoploss_price']:.2f} ({self.stoploss_mult:.1f}x)\n"
+            f"📅 <b>Expiry:</b> {active_record['call_expiry']} (DTE: {fut_info.get('dte', 'N/A')}d)"
+        )
+        self.send_telegram(entry_alert)
         return True
 
     def _record_emergency_exposure(
@@ -1285,6 +1397,18 @@ class NiftyCoveredCallValidatedEngine:
         pos["stoploss_price"] = round(new_fill_price * self.stoploss_mult, 2)
         self.save_state()
 
+        roll_alert = (
+            f"🔄 <b>NIFTY SHORT CALL ROLL EXECUTED</b>\n\n"
+            f"<b>Roll Type:</b> <code>{reason.upper()}</code>\n"
+            f"<b>Mode:</b> <code>{self.mode}</code>\n"
+            f"<b>Closed Call:</b> <code>{old_call_symbol}</code> @ ₹{old_fill_price:.2f}\n"
+            f"<b>Locked Call PnL:</b> ₹{call_pnl:+,.2f}\n"
+            f"<b>New Short Call:</b> <code>{new_call_symbol}</code> @ ₹{new_fill_price:.2f} (Delta: {new_opt['delta']:.2f})\n"
+            f"<b>New Target:</b> ₹{pos['target_price']:.2f} | <b>New Stop:</b> ₹{pos['stoploss_price']:.2f}\n"
+            f"<b>Accumulated Option PnL:</b> ₹{pos['realized_opt_pnl']:+,.2f}"
+        )
+        self.send_telegram(roll_alert)
+
         logger.info(
             f"✅ [SHORT CALL ROLLED] #{roll_num} | Closed {old_call_symbol} @ ₹{old_fill_price:.2f} (PnL: ₹{call_pnl:+,.2f}) "
             f"| Sold {new_call_symbol} @ ₹{new_fill_price:.2f} | Total Realized Opt PnL: ₹{pos['realized_opt_pnl']:+,.2f}"
@@ -1480,6 +1604,18 @@ class NiftyCoveredCallValidatedEngine:
             self.state["active_position"] = None
             self.save_state()
             logger.info(f"✅ POSITION SUCCESSFULLY CLOSED AND RECONCILED TO FLAT.")
+
+            put_pnl_str = f"\n<b>Put PnL:</b> ₹{put_pnl:+,.2f}" if put_symbol else ""
+            exit_alert = (
+                f"🛑 <b>NIFTY COVERED CALL / COLLAR EXIT FILLED</b>\n\n"
+                f"<b>Exit Reason:</b> <code>{reason}</code>\n"
+                f"<b>Mode:</b> <code>{self.mode}</code>\n"
+                f"<b>Futures PnL:</b> ₹{fut_pnl:+,.2f}\n"
+                f"<b>Options PnL:</b> ₹{opt_pnl:+,.2f}{put_pnl_str}\n"
+                f"💰 <b>Total Trade PnL:</b> ₹{total_pnl:+,.2f}\n"
+                f"📊 <b>Strategy Cumulative PnL:</b> ₹{self.state['total_realized_pnl']:+,.2f}"
+            )
+            self.send_telegram(exit_alert)
             return True
         else:
             logger.critical(
@@ -1496,10 +1632,16 @@ class NiftyCoveredCallValidatedEngine:
             today_str = get_current_ist().strftime("%Y-%m-%d")
             start_str = (get_current_ist() - timedelta(days=200)).strftime("%Y-%m-%d")
             hist = None
-            for sym, exch in [("NIFTY 50", "NSE"), ("NIFTY", "NSE"), ("NIFTY 50", "NSE_INDEX")]:
+            for sym, exch in [("NIFTY", "NSE_INDEX"), ("NIFTY 50", "NSE_INDEX"), ("NIFTY 50", "NSE"), ("NIFTY", "NSE")]:
                 try:
                     res = self.client.history(symbol=sym, exchange=exch, interval="D", start_date=start_str, end_date=today_str)
-                    if res and isinstance(res, list) and len(res) >= 50:
+                    if isinstance(res, pd.DataFrame) and len(res) >= 50 and "close" in res.columns:
+                        closes = res["close"].astype(float).tolist()
+                        ema_100 = float(pd.Series(closes).ewm(span=100, adjust=False).mean().iloc[-1])
+                        bullish = spot >= ema_100
+                        logger.info(f"[*] Trend Filter Check: Spot={spot:.2f} | 100-EMA={ema_100:.2f} | Bullish={bullish}")
+                        return bullish
+                    elif res and isinstance(res, list) and len(res) >= 50:
                         hist = res
                         break
                     elif isinstance(res, dict) and res.get("status") == "success":
@@ -1544,38 +1686,62 @@ class NiftyCoveredCallValidatedEngine:
         # -------------------------------------------------------------
         if pos:
             fut_symbol = pos.get("fut_symbol")
-            spot = 0.0
-            if self.client:
-                try:
-                    q = self.client.quotes(exchange="NFO", symbol=fut_symbol)
-                    if isinstance(q, dict) and q.get("status") == "success":
-                        spot = float(q.get("data", {}).get("ltp", 0.0) or 0.0)
-                except Exception as e:
-                    logger.warning(f"[!] Quote error for futures {fut_symbol}: {e}")
-
-            if spot <= 0:
-                spot = float(pos.get("fut_entry_price", 0.0))
-
             call_symbol = pos.get("call_symbol")
-            curr_call_price = float(pos.get("call_entry_price", 0.0))
-            if self.client and call_symbol:
-                try:
-                    q = self.client.quotes(exchange="NFO", symbol=call_symbol)
-                    if isinstance(q, dict) and q.get("status") == "success":
-                        curr_call_price = float(q.get("data", {}).get("ltp", curr_call_price) or curr_call_price)
-                except Exception as e:
-                    logger.warning(f"[!] Quote error for call {call_symbol}: {e}")
-
-            # If Put leg active, fetch quote
-            curr_put_price = 0.0
             put_symbol = pos.get("put_symbol")
-            if put_symbol and self.client:
+
+            # Check if all active legs already have live LTPs from recent positionbook reconciliation
+            leg_syms = [s for s in (fut_symbol, call_symbol, put_symbol) if s]
+            all_in_pb = bool(leg_syms) and all(s in self.latest_positions_ltp for s in leg_syms)
+
+            mq_ltp_map: Dict[str, float] = {}
+            if not all_in_pb and leg_syms and self.client:
+                # Try batched multiquotes only if positionbook didn't already have live LTPs
                 try:
-                    q = self.client.quotes(exchange="NFO", symbol=put_symbol)
-                    if isinstance(q, dict) and q.get("status") == "success":
-                        curr_put_price = float(q.get("data", {}).get("ltp", pos.get("put_entry_price", 0.0)) or pos.get("put_entry_price", 0.0))
+                    mq = None
+                    if hasattr(self.client, "multiquotes"):
+                        mq = self.client.multiquotes(symbols=[{"symbol": s, "exchange": "NFO"} for s in leg_syms])
+                    else:
+                        r = requests.post(
+                            f"{self.host.rstrip('/')}/api/v1/multiquotes",
+                            json={"apikey": self.api_key, "symbols": [{"symbol": s, "exchange": "NFO"} for s in leg_syms]},
+                            timeout=10,
+                        )
+                        if r.status_code == 200:
+                            mq = r.json()
+                    if isinstance(mq, dict) and mq.get("status") == "success":
+                        for res in mq.get("results", []) or mq.get("data", []) or []:
+                            s = res.get("symbol")
+                            d = res.get("data", res) if isinstance(res, dict) else {}
+                            ltp_val = float(d.get("ltp", 0.0) or 0.0) if isinstance(d, dict) else 0.0
+                            if s and ltp_val > 0:
+                                mq_ltp_map[s] = ltp_val
                 except Exception as e:
-                    logger.warning(f"[!] Quote error for put {put_symbol}: {e}")
+                    logger.warning(f"[!] Multiquotes error: {e}")
+
+            def _fetch_leg_ltp(sym: Optional[str], fallback: float) -> float:
+                if not sym:
+                    return fallback
+                # 1. Primary: Use real-time positionbook LTP cached during reconciliation
+                if sym in self.latest_positions_ltp:
+                    return self.latest_positions_ltp[sym]
+                # 2. Secondary: Use multiquotes LTP if available
+                if sym in mq_ltp_map:
+                    return mq_ltp_map[sym]
+                # 3. Tertiary: Fallback to single quote API call
+                if self.client:
+                    try:
+                        q = self.client.quotes(exchange="NFO", symbol=sym)
+                        if isinstance(q, dict) and q.get("status") == "success":
+                            ltp = float(q.get("data", {}).get("ltp", 0.0) or 0.0)
+                            if ltp > 0:
+                                return ltp
+                    except Exception as e:
+                        logger.warning(f"[!] Quote error for {sym}: {e}")
+                return fallback
+
+            spot = _fetch_leg_ltp(fut_symbol, float(pos.get("fut_entry_price", 0.0)))
+            curr_call_price = _fetch_leg_ltp(call_symbol, float(pos.get("call_entry_price", 0.0))) if call_symbol else 0.0
+            curr_put_price = _fetch_leg_ltp(put_symbol, float(pos.get("put_entry_price", 0.0))) if put_symbol else 0.0
 
             # Check DTE remaining
             try:
@@ -1692,6 +1858,27 @@ class NiftyCoveredCallValidatedEngine:
             else:
                 logger.info(f"✅ [STARTUP RECONCILIATION COMPLETE] {rec_msg}")
 
+        active_pos = self.state.get("active_position")
+        pos_status_str = "FLAT (Scanning for Entry)"
+        if active_pos:
+            pos_status_str = f"Active Long {active_pos.get('fut_symbol')} | Short {active_pos.get('call_symbol')}"
+            if active_pos.get('put_symbol'):
+                pos_status_str += f" | Long {active_pos.get('put_symbol')}"
+
+        startup_msg = (
+            f"🚀 <b>NIFTY COVERED CALL / COLLAR ENGINE STARTED</b>\n\n"
+            f"<b>Strategy:</b> <code>{self.strategy_tag}</code>\n"
+            f"<b>Mode:</b> <code>{self.mode}</code>\n"
+            f"<b>Host:</b> <code>{self.host}</code>\n"
+            f"<b>Collar (Protective Put):</b> {'Enabled (~0.07 Delta PE)' if self.enable_collar else 'Disabled'}\n"
+            f"<b>Rolling Engine:</b> {'Enabled (>=80% decay harvest)' if self.enable_rolling else 'Disabled'}\n"
+            f"<b>Target Delta:</b> ~{self.target_delta:.2f} CE\n"
+            f"<b>Min Entry DTE:</b> {self.min_entry_dte} Days | <b>Roll DTE:</b> {self.roll_dte} Days\n"
+            f"<b>Profit Target:</b> {self.target_pct*100:.0f}% decay | <b>Stop Loss:</b> {self.stoploss_mult:.1f}x\n"
+            f"<b>Status:</b> <code>{pos_status_str}</code>"
+        )
+        self.send_telegram(startup_msg)
+
         cycle_count = 0
         while self.running:
             cycle_count += 1
@@ -1710,8 +1897,9 @@ class NiftyCoveredCallValidatedEngine:
 
         logger.info(f"[{get_current_ist().strftime('%Y-%m-%d %H:%M:%S IST')}] Engine stopped cleanly.")
 
-    def send_telegram(self, *args, **kwargs):
-        pass
+    def send_telegram(self, message: str, buttons: Optional[List[List[Dict[str, str]]]] = None) -> bool:
+        """Forward notification to telegram dispatcher."""
+        return send_telegram_alert(message, buttons=buttons)
 
     def get_near_futures_contract(self) -> Optional[Dict[str, Any]]:
         return self.get_eligible_futures_contract()
@@ -1721,9 +1909,27 @@ class NiftyCoveredCallValidatedEngine:
 NiftyCoveredCallEngine = NiftyCoveredCallValidatedEngine
 
 
+def get_default_trading_mode() -> str:
+    """
+    Resolve default trading mode:
+    1. Check TRADING_MODE environment variable.
+    2. Check OpenAlgo Settings DB (if analyze_mode is False, mode is LIVE).
+    3. Fallback to ANALYZE.
+    """
+    env_mode = os.getenv("TRADING_MODE", "").strip().upper()
+    if env_mode in ["LIVE", "ANALYZE"]:
+        return env_mode
+    try:
+        from database.settings_db import get_analyze_mode
+        return "ANALYZE" if get_analyze_mode() else "LIVE"
+    except Exception:
+        pass
+    return "ANALYZE"
+
+
 def parse_cli():
     parser = argparse.ArgumentParser(description="NIFTY Rolling Defensive Collar & Covered Call Production Engine")
-    parser.add_argument("--mode", type=str, default=os.getenv("TRADING_MODE", "ANALYZE"), choices=["ANALYZE", "LIVE"], help="Execution mode (ANALYZE / LIVE)")
+    parser.add_argument("--mode", type=str, default=get_default_trading_mode(), choices=["ANALYZE", "LIVE"], help="Execution mode (ANALYZE / LIVE)")
     parser.add_argument("--strategy-tag", type=str, default=os.getenv("STRATEGY_TAG", "NIFTY_COVERED_CALL"), help="Strategy tag for order identification")
     parser.add_argument("--state-file", type=str, default=None, help="Path to strategy state JSON file")
     parser.add_argument("--log-file", type=str, default=None, help="Path to strategy log file")
