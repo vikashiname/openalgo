@@ -639,54 +639,65 @@ class IchimokuEquityEngine:
         headers = {"X-API-Key": self.api_key} if self.api_key else {}
         payload = {"apikey": self.api_key, "query": symbol, "exchange": "NFO"}
 
-        try:
-            resp = self.session.post(url, json=payload, headers=headers, timeout=15)
-            if resp.status_code == 200:
-                data = resp.json().get("data", [])
-                fut_contracts = [
-                    d for d in data
-                    if str(d.get("symbol", "")).startswith(symbol) and (
-                        str(d.get("instrumenttype", "")).upper() == "FUT" or
-                        str(d.get("instrument_type", "")).upper() == "FUT" or
-                        str(d.get("symbol", "")).endswith("FUT")
-                    )
-                ]
-                now_dt = datetime.now()
-                valid = []
-                for item in fut_contracts:
-                    exp_str = item.get("expiry")
-                    lot = int(item.get("lotsize") or item.get("lot_size") or FALLBACK_LOT_SIZES.get(symbol, 1))
-                    tick = float(item.get("tick_size") or 0.05)
-                    if exp_str:
-                        for fmt in ("%d-%b-%y", "%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%d-%B-%Y", "%d-%B-%y"):
-                            try:
-                                exp_dt = datetime.strptime(exp_str, fmt)
-                                if exp_dt.date() >= now_dt.date():
-                                    valid.append((exp_dt, item.get("symbol"), lot, tick))
-                                break
-                            except Exception:
-                                pass
-                    elif item.get("symbol"):
-                        valid.append((datetime(2099, 1, 1), item.get("symbol"), lot, tick))
+        for attempt in range(2):
+            try:
+                resp = self.session.post(url, json=payload, headers=headers, timeout=25)
+                if resp.status_code == 200:
+                    data = resp.json().get("data", [])
+                    fut_contracts = [
+                        d for d in data
+                        if str(d.get("symbol", "")).startswith(symbol) and (
+                            str(d.get("instrumenttype", "")).upper() == "FUT" or
+                            str(d.get("instrument_type", "")).upper() == "FUT" or
+                            str(d.get("symbol", "")).endswith("FUT")
+                        )
+                    ]
+                    now_dt = datetime.now()
+                    valid = []
+                    for item in fut_contracts:
+                        exp_str = item.get("expiry")
+                        lot = int(item.get("lotsize") or item.get("lot_size") or FALLBACK_LOT_SIZES.get(symbol, 1))
+                        tick = float(item.get("tick_size") or 0.05)
+                        if exp_str:
+                            for fmt in ("%d-%b-%y", "%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%d-%B-%Y", "%d-%B-%y"):
+                                try:
+                                    exp_dt = datetime.strptime(exp_str, fmt)
+                                    if exp_dt.date() >= now_dt.date():
+                                        valid.append((exp_dt, item.get("symbol"), lot, tick))
+                                    break
+                                except Exception:
+                                    pass
+                        elif item.get("symbol"):
+                            valid.append((datetime(2099, 1, 1), item.get("symbol"), lot, tick))
 
-                if valid:
-                    valid.sort(key=lambda x: x[0])
-                    near_exp, contract_symbol, lot_sz, tick_sz = valid[0]
-                    res = {
-                        "contract": contract_symbol,
-                        "lot_size": lot_sz,
-                        "tick_size": tick_sz,
-                        "expiry": near_exp.strftime("%Y-%m-%d") if near_exp.year != 2099 else None
-                    }
-                    self.contract_cache[symbol] = res
-                    logger.info(f"✅ Resolved active NFO contract for {symbol}: {res['contract']} (Lot Size: {res['lot_size']}, Expiry: {res['expiry']})")
-                    return res
+                    if valid:
+                        valid.sort(key=lambda x: x[0])
+                        near_exp, contract_symbol, lot_sz, tick_sz = valid[0]
+                        res = {
+                            "contract": contract_symbol,
+                            "lot_size": lot_sz,
+                            "tick_size": tick_sz,
+                            "expiry": near_exp.strftime("%Y-%m-%d") if near_exp.year != 2099 else None
+                        }
+                        self.contract_cache[symbol] = res
+                        logger.info(f"✅ Resolved active NFO contract for {symbol}: {res['contract']} (Lot Size: {res['lot_size']}, Expiry: {res['expiry']})")
+                        return res
+                    else:
+                        logger.warning(f"⚠️ Search for {symbol} returned no valid futures contracts in NFO.")
+                        break
                 else:
-                    logger.warning(f"⚠️ Search for {symbol} returned no valid futures contracts in NFO.")
-            else:
-                logger.warning(f"⚠️ Contract search HTTP {resp.status_code} for {symbol}: {resp.text}")
-        except Exception as e:
-            logger.warning(f"⚠️ Contract search error for {symbol}: {e}")
+                    logger.warning(f"⚠️ Contract search HTTP {resp.status_code} for {symbol}: {resp.text}")
+                    break
+            except requests.exceptions.Timeout as te:
+                if attempt == 0:
+                    logger.warning(f"⚠️ Contract search timed out for {symbol} (attempt 1/2), retrying in 1s...")
+                    time.sleep(1.0)
+                    continue
+                else:
+                    logger.warning(f"⚠️ Contract search error for {symbol}: {te}")
+            except Exception as e:
+                logger.warning(f"⚠️ Contract search error for {symbol}: {e}")
+                break
 
         # Fallback to verified lot sizes
         lot_sz = FALLBACK_LOT_SIZES.get(symbol, 1)
