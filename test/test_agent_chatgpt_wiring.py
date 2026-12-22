@@ -1332,7 +1332,7 @@ class TestTheProbe:
         assert _load_probe().probe(say=said.append) == 0
 
         text = " | ".join(said)
-        assert f"Responses request:  completed on {SHARED_NAME}, answer 'ok'" in text
+        assert "Responses request:  completed on gpt-5.4, answer 'ok'" in text
         assert "Account:            trader@example.com" in text
         assert len(responses_seen(issuer)) == 1
         assert issuer.refresh_presented == []

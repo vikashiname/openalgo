@@ -1263,8 +1263,6 @@ def _broker_callback(broker, para=None):
             )
         elif broker == "paytm":
             # Paytm has feed_token (public_access_token) but no user_id
-        elif broker == "paytm":
-            # Paytm has feed_token (public_access_token) but no user_id
             return _complete_login(auth_token, session["user"], broker, feed_token=feed_token)
         elif broker == "fyers":
             fyers_refresh = None
