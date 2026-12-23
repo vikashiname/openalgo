@@ -166,12 +166,12 @@ def get_current_ist() -> datetime:
 
 
 def is_market_hours() -> bool:
-    """Return True if current IST time is within NSE/NFO trading session (09:15 - 15:30 IST Mon-Fri)."""
+    """Return True if current IST time is within NSE/NFO trading session (09:15 - 15:45 IST Mon-Fri)."""
     now = get_current_ist()
     if now.weekday() >= 5:  # Saturday or Sunday
         return False
     market_open = now.replace(hour=9, minute=15, second=0, microsecond=0)
-    market_close = now.replace(hour=15, minute=30, second=0, microsecond=0)
+    market_close = now.replace(hour=15, minute=45, second=0, microsecond=0)
     return market_open <= now <= market_close
 
 
@@ -1913,13 +1913,40 @@ def get_default_trading_mode() -> str:
     """
     Resolve default trading mode:
     1. Check TRADING_MODE environment variable.
-    2. Check OpenAlgo Settings DB (if analyze_mode is False, mode is LIVE).
-    3. Fallback to ANALYZE.
+    2. Query live OpenAlgo /api/v1/analyzer endpoint using OPENALGO_HOST & OPENALGO_API_KEY.
+    3. Check OpenAlgo Settings DB (if analyze_mode is False, mode is LIVE).
+    4. Fallback to ANALYZE.
     """
     env_mode = os.getenv("TRADING_MODE", "").strip().upper()
     if env_mode in ["LIVE", "ANALYZE"]:
         return env_mode
+    api_key = os.getenv("OPENALGO_API_KEY") or os.getenv("API_KEY") or ""
+    host = (os.getenv("OPENALGO_HOST") or os.getenv("HOST_SERVER") or "http://127.0.0.1:5000").rstrip("/")
+    if api_key and host:
+        try:
+            import urllib.request
+            req = urllib.request.Request(
+                f"{host}/api/v1/analyzer",
+                data=json.dumps({"apikey": api_key}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-API-Key": api_key},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status == 200:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                    if isinstance(payload, dict) and payload.get("status") == "success":
+                        data = payload.get("data") or {}
+                        if isinstance(data.get("analyze_mode"), bool):
+                            return "ANALYZE" if data["analyze_mode"] else "LIVE"
+                        api_mode = str(data.get("mode", "")).strip().upper()
+                        if api_mode in ["LIVE", "ANALYZE"]:
+                            return api_mode
+        except Exception as e:
+            logger.debug(f"Could not query /api/v1/analyzer for default mode: {e}")
     try:
+        repo_root = str(Path(__file__).resolve().parents[2])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
         from database.settings_db import get_analyze_mode
         return "ANALYZE" if get_analyze_mode() else "LIVE"
     except Exception:

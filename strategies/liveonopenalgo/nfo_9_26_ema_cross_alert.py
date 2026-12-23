@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple
 
+from logging.handlers import RotatingFileHandler
 import pytz
 import requests
 import numpy as np
@@ -43,10 +44,6 @@ import pandas as pd
 STRATEGY_ID = "nfo_9_26_ema_cross_alert"
 STRATEGY_NAME = "9/26 EMA Cross Alert (1H NFO)"
 IST = pytz.timezone("Asia/Kolkata")
-
-# Hardcoded Fallbacks for Telegram Bot
-DEFAULT_TELEGRAM_BOT_TOKEN = "8689653506:AAFLn09ffuEkO7OG4b9_8uTzAORdMXzTc8k"
-DEFAULT_TELEGRAM_CHAT_ID = "1206560889"
 
 # Strategy Parameters (Certified Baseline V1.0)
 FAST_EMA_PERIOD = 9
@@ -92,11 +89,22 @@ NFO_UNIVERSE = [
     "WAAREEENER", "WIPRO", "YESBANK", "ZYDUSLIFE"
 ]
 
-# Set up logging
+# Set up logging (stdout + rotating file log)
+_LOG_DIR = Path(__file__).resolve().parent.parent.parent / "log" / "strategies"
+LOG_FILE_PATH = Path(os.getenv("LOG_FILE", _LOG_DIR / "nfo_9_26_ema_cross_alert.log"))
+_LOG_HANDLERS: List[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+try:
+    LOG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _LOG_HANDLERS.append(
+        RotatingFileHandler(str(LOG_FILE_PATH), maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+    )
+except Exception as _log_err:
+    print(f"Warning: Could not initialize file log at {LOG_FILE_PATH}: {_log_err}", file=sys.stderr)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] [9_26_EMA_CROSS] %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)]
+    handlers=_LOG_HANDLERS,
 )
 logger = logging.getLogger("9_26_EMA_CROSS")
 
@@ -120,7 +128,7 @@ signal.signal(signal.SIGTERM, handle_shutdown)
 def resolve_credentials() -> Tuple[str, str, str, str]:
     """
     Resolves OpenAlgo Host, API Key, Telegram Bot Token, and Chat ID.
-    Checks environment variables first, then known .env files, then fallback defaults.
+    Checks environment variables first, then known .env files.
     """
     host = os.getenv("OPENALGO_HOST", "http://127.0.0.1:5000").rstrip("/")
     api_key = os.getenv("OPENALGO_API_KEY", "")
@@ -155,11 +163,8 @@ def resolve_credentials() -> Tuple[str, str, str, str]:
             except Exception as e:
                 logger.debug(f"Could not read {env_file}: {e}")
 
-    # Fallback to hardcoded known bot token and chat ID if still unconfigured
-    if not bot_token:
-        bot_token = DEFAULT_TELEGRAM_BOT_TOKEN
-    if not chat_id:
-        chat_id = DEFAULT_TELEGRAM_CHAT_ID
+    if not bot_token or not chat_id:
+        logger.warning("Telegram credentials (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) not configured in env or .env; alerts disabled.")
 
     return host, api_key, bot_token, chat_id
 
@@ -911,10 +916,13 @@ class StateManager:
                     pass
 
     def update_heartbeat(self, status: str, scanned: int, signals: int, err: Optional[str] = None) -> None:
-        now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        now_dt = datetime.now(IST)
+        now_ist = now_dt.strftime("%Y-%m-%d %H:%M:%S IST")
         data = {
             "strategy": STRATEGY_ID,
+            "pid": os.getpid(),
             "timestamp": now_ist,
+            "timestamp_epoch": now_dt.timestamp(),
             "status": status,
             "mode": "SCANNER_ONLY",
             "active_symbols_scanned": scanned,
@@ -1081,8 +1089,8 @@ def run_scanner():
             except Exception as e:
                 logger.debug(f"Error scanning {sym}: {e}")
 
-            # Small throttle (0.05s) to avoid API burst contention
-            time.sleep(0.05)
+            # Throttle (0.25s) to avoid API burst contention against 127.0.0.1:5000 / Fyers
+            time.sleep(0.25)
 
         elapsed = time.time() - scan_start
         logger.info(f"Completed scan cycle: {scanned_count}/{len(NFO_UNIVERSE)} symbols in {elapsed:.1f}s. New alerts: {new_alerts}.")

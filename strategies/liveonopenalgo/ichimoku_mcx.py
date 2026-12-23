@@ -752,11 +752,30 @@ class MCXIchimokuStrategy:
         except Exception:
             return False
 
+    def _post_readonly_with_retry(
+        self, url: str, payload: Dict[str, Any], timeout: int = 15, retries: int = 2
+    ) -> requests.Response:
+        """Bounded retry wrapper for read-only POST endpoints (never use for placeorder)."""
+        last_exc: Optional[Exception] = None
+        for attempt in range(retries + 1):
+            try:
+                return requests.post(url, json=payload, timeout=timeout)
+            except requests.exceptions.RequestException as exc:
+                last_exc = exc
+                if attempt < retries:
+                    backoff = 1.0 * (attempt + 1)
+                    logger.debug(
+                        f"Retrying read-only POST {url} ({attempt + 1}/{retries}) after {backoff:.1f}s: {exc}"
+                    )
+                    time.sleep(backoff)
+        assert last_exc is not None
+        raise last_exc
+
     def _init_sdk_client(self):
         if self.client is not None or not OPENALGO_AVAILABLE or api is None or not self.api_key:
             return
         try:
-            self.client = api(api_key=self.api_key, host=self.host, timeout=6.0)
+            self.client = api(api_key=self.api_key, host=self.host, timeout=15.0)
             logger.info("OpenAlgo Python SDK client initialized.")
         except Exception as e:
             logger.warning(f"Failed to initialize SDK client: {e}. Falling back to REST.")
@@ -773,10 +792,11 @@ class MCXIchimokuStrategy:
         if self.is_host_reachable and self.api_key:
             try:
                 url = f"{self.host.rstrip('/')}/api/v1/symbol"
-                resp = requests.post(
+                resp = self._post_readonly_with_retry(
                     url,
-                    json={"apikey": self.api_key, "symbol": contract_symbol, "exchange": EXCHANGE},
-                    timeout=5,
+                    {"apikey": self.api_key, "symbol": contract_symbol, "exchange": EXCHANGE},
+                    timeout=15,
+                    retries=2,
                 )
                 if resp.status_code == 200:
                     d = resp.json().get("data", {})
@@ -809,10 +829,11 @@ class MCXIchimokuStrategy:
             if self.is_host_reachable and self.api_key:
                 try:
                     url = f"{self.host.rstrip('/')}/api/v1/search"
-                    resp = requests.post(
+                    resp = self._post_readonly_with_retry(
                         url,
-                        json={"apikey": self.api_key, "query": prefix, "exchange": EXCHANGE},
-                        timeout=6,
+                        {"apikey": self.api_key, "query": prefix, "exchange": EXCHANGE},
+                        timeout=15,
+                        retries=2,
                     )
                     if resp.status_code == 200:
                         results = resp.json().get("data", [])
@@ -879,7 +900,7 @@ class MCXIchimokuStrategy:
             # 1. Pending orders and partial fills check against broker orderbook
             try:
                 ob_url = f"{self.host.rstrip('/')}/api/v1/orderbook"
-                ob_resp = requests.post(ob_url, json={"apikey": self.api_key}, timeout=6)
+                ob_resp = self._post_readonly_with_retry(ob_url, {"apikey": self.api_key}, timeout=15, retries=2)
                 if ob_resp.status_code == 200:
                     ob_data = ob_resp.json().get("data", [])
                     broker_orders = {}
@@ -954,7 +975,7 @@ class MCXIchimokuStrategy:
 
             # 2. Positionbook reconciliation
             url = f"{self.host.rstrip('/')}/api/v1/positionbook"
-            resp = requests.post(url, json={"apikey": self.api_key}, timeout=6)
+            resp = self._post_readonly_with_retry(url, {"apikey": self.api_key}, timeout=15, retries=2)
             if resp.status_code == 200:
                 broker_data = resp.json().get("data", [])
                 broker_positions: Dict[str, int] = {}
@@ -1067,7 +1088,7 @@ class MCXIchimokuStrategy:
                     "start_date": start_date,
                     "end_date": end_date,
                 }
-                r = requests.post(url, json=payload, timeout=8)
+                r = self._post_readonly_with_retry(url, payload, timeout=20, retries=2)
                 if r.status_code == 200:
                     data = r.json().get("data", [])
                     if data:
@@ -1222,7 +1243,7 @@ class MCXIchimokuStrategy:
                     "product": PRODUCT,
                     "quantity": exchange_qty,
                 }
-                r = requests.post(order_url, json=payload, timeout=8)
+                r = requests.post(order_url, json=payload, timeout=15)
                 resp = r.json() if r.status_code == 200 else {"status": "error", "message": r.text}
             except requests.exceptions.Timeout as e:
                 logger.error(f"REST placeorder timeout: {e}")
@@ -1283,7 +1304,7 @@ class MCXIchimokuStrategy:
         for attempt in range(5):
             time.sleep(0.5 * (attempt + 1))
             try:
-                r = requests.post(url, json={"apikey": self.api_key, "strategy": STRATEGY_NAME, "orderid": str(order_id)}, timeout=8)
+                r = requests.post(url, json={"apikey": self.api_key, "strategy": STRATEGY_NAME, "orderid": str(order_id)}, timeout=15)
                 if r.status_code == 200:
                     data = r.json().get("data", r.json())
                     status = str(
