@@ -176,6 +176,9 @@ ENABLE_PULLBACK_REENTRY = os.getenv("ENABLE_PULLBACK_REENTRY", "true").lower() i
 ALLOW_REVERSALS = os.getenv("ALLOW_REVERSALS", "true").lower() in ["true", "1", "yes"]
 
 LOTS = int(os.getenv("LOTS", "1"))
+# Fyers MCX placeorder expects quantity in LOTS (verified on Nov 25 live fills: CRUDEOILM qty=1 -> 1 lot = 10 bbl).
+# Set MCX_ORDER_QTY_MODE=UNITS only for brokers whose placeorder API expects exchange units (lots * lot_size).
+MCX_ORDER_QTY_MODE = os.getenv("MCX_ORDER_QTY_MODE", "LOTS").strip().upper()
 MAX_ACTIVE_POSITIONS = int(os.getenv("MAX_ACTIVE_POSITIONS", "0"))  # 0 = Unlimited
 POLL_INTERVAL_SECONDS = int(os.getenv("POLL_INTERVAL_SECONDS", "60"))
 RUN_ONCE = os.getenv("RUN_ONCE", "false").lower() in ["true", "1", "yes"]
@@ -261,12 +264,12 @@ def send_telegram_alert(message: str) -> bool:
 # ==============================================================================
 # 4. MCX COMMODITY SPECIFICATIONS & VERIFIED LOT SIZES
 # ==============================================================================
-DEFAULT_MCX_UNIVERSE = ["GOLDM", "CRUDEOILM"]
+DEFAULT_MCX_UNIVERSE = ["GOLDTEN", "CRUDEOILM"]
 
 SYMBOL_ALIASES = {
     "CRUDEM": "CRUDEOILM",
     "CRUDE": "CRUDEOILM",
-    "GOLD": "GOLDM",
+    "GOLD": "GOLDTEN",
     "SILVER": "SILVERMIC",
     "SILVERM": "SILVERMIC",
     "NATGAS": "NATGASMINI",
@@ -281,6 +284,17 @@ def normalize_mcx_symbol(symbol: str) -> str:
 
 # Authoritative fallback mapping matching broker/zerodha/mapping/mcx_contract_size.py
 MCX_COMMODITY_SPECS: Dict[str, Dict[str, Any]] = {
+    "GOLDTEN": {
+        "display_name": "Gold Ten (10g)",
+        "search_prefix": "GOLDTEN",
+        "default_lot": 1,
+        "exchange_lot_size": 1,  # 1 lot = 10g (Fyers lotsize=1; quoted per 10g)
+        "unit": "10g",
+        "tick_size": 1.0,
+        "multiplier": 1.0,  # ₹1 per 1-point move per 10g lot
+        "pullback_tolerance": 0.010,  # 1.0% Kijun proximity
+        "expiry_cycle": list(range(1, 13)),  # Monthly expiries on MCX
+    },
     "GOLDM": {
         "display_name": "Gold Mini (100g)",
         "search_prefix": "GOLDM",
@@ -1183,12 +1197,20 @@ class MCXIchimokuStrategy:
             logger.error(f"🛑 [FAIL-CLOSED] Unverified lot size for {contract_symbol}. Order rejected.")
             return None
 
-        exchange_qty = lots * lot_size
-        if exchange_qty <= 0 or (exchange_qty % lot_size != 0):
-            logger.error(
-                f"🛑 [FAIL-CLOSED] Order quantity {exchange_qty} is not a valid multiple of lot size {lot_size}."
-            )
-            return None
+        if MCX_ORDER_QTY_MODE == "UNITS":
+            order_qty = int(lots) * int(lot_size)
+            if order_qty <= 0 or (order_qty % lot_size != 0):
+                logger.error(
+                    f"🛑 [FAIL-CLOSED] Order quantity {order_qty} is not a valid multiple of lot size {lot_size}."
+                )
+                return None
+            qty_label = f"{lots} lot(s) = {order_qty} units"
+        else:
+            order_qty = int(lots)
+            if order_qty <= 0:
+                logger.error(f"🛑 [FAIL-CLOSED] Invalid lot quantity {order_qty}.")
+                return None
+            qty_label = f"{lots} lot(s) (qty={order_qty}, mode=LOTS, broker_lotsize={lot_size})"
 
         candle_key = candle_timestamp or get_current_ist().strftime("%Y%m%d%H")
         order_key = f"{contract_symbol}_{action}_{candle_key}"
@@ -1197,7 +1219,7 @@ class MCXIchimokuStrategy:
             "contract": contract_symbol,
             "action": action,
             "lots": lots,
-            "quantity": exchange_qty,
+            "quantity": order_qty,
             "reason": reason,
             "candle": candle_key,
         }
@@ -1208,7 +1230,7 @@ class MCXIchimokuStrategy:
             return None
 
         logger.info(
-            f"🚀 [ORDER] Submitting {action} {lots} lot(s) = {exchange_qty} units of {contract_symbol} ({reason})..."
+            f"🚀 [ORDER] Submitting {action} {qty_label} of {contract_symbol} ({reason})..."
         )
 
         resp = None
@@ -1222,7 +1244,7 @@ class MCXIchimokuStrategy:
                     action=action,
                     price_type="MARKET",
                     product=PRODUCT,
-                    quantity=exchange_qty,
+                    quantity=order_qty,
                 )
             except requests.exceptions.Timeout as e:
                 logger.error(f"SDK placeorder timeout: {e}")
@@ -1241,7 +1263,7 @@ class MCXIchimokuStrategy:
                     "action": action,
                     "price_type": "MARKET",
                     "product": PRODUCT,
-                    "quantity": exchange_qty,
+                    "quantity": order_qty,
                 }
                 r = requests.post(order_url, json=payload, timeout=15)
                 resp = r.json() if r.status_code == 200 else {"status": "error", "message": r.text}
@@ -1274,7 +1296,7 @@ class MCXIchimokuStrategy:
                     f"🚨 *{STRATEGY_NAME} ORDER FILLED*\n"
                     f"• *Contract*: `{contract_symbol}`\n"
                     f"• *Action*: *{action}*\n"
-                    f"• *Lots*: {lots} ({exchange_qty} units)\n"
+                    f"• *Qty*: {qty_label}\n"
                     f"• *Fill Price*: ₹{fill_price:,.2f}\n"
                     f"• *Reason*: {reason}\n"
                     f"• *Timestamp*: {get_current_ist().strftime('%d-%b-%Y %H:%M:%S IST')}"
@@ -1284,7 +1306,7 @@ class MCXIchimokuStrategy:
                     "status": "success",
                     "orderid": order_id,
                     "fill_price": fill_price,
-                    "quantity": exchange_qty,
+                    "quantity": order_qty,
                 }
             else:
                 logger.error(
@@ -1399,8 +1421,10 @@ class MCXIchimokuStrategy:
             entry_p = float(pos.get("entry_price", close))
             stop_p = float(pos.get("stop_price", 0.0))
             target_p = float(pos.get("target_price", 0.0))
-            pos_qty = int(pos.get("quantity", LOTS * lot_size))
-            pos_lots = max(1, pos_qty // lot_size)
+            default_qty = LOTS if MCX_ORDER_QTY_MODE != "UNITS" else LOTS * lot_size
+            pos_qty = int(pos.get("quantity", default_qty))
+            pos_lots = max(1, pos_qty if MCX_ORDER_QTY_MODE != "UNITS" else pos_qty // lot_size)
+            pnl_scale = multiplier * pos_lots if MCX_ORDER_QTY_MODE != "UNITS" else (multiplier / lot_size) * pos_qty
 
             # A. Intrabar Stop Loss Hit (2.0x ATR)
             stop_hit = (pos_dir == 1 and low <= stop_p) or (pos_dir == -1 and high >= stop_p)
@@ -1428,7 +1452,7 @@ class MCXIchimokuStrategy:
                             "exit_reason": "STOP_LOSS",
                             "entry_price": entry_p,
                             "exit_price": stop_p,
-                            "net_pnl": round(pnl_pts * (multiplier / lot_size) * pos_qty - 40.0, 2),
+                            "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
                         }
                     )
                 return
@@ -1461,7 +1485,7 @@ class MCXIchimokuStrategy:
                                 "exit_reason": "TARGET_REACHED_1_75R",
                                 "entry_price": entry_p,
                                 "exit_price": target_p,
-                                "net_pnl": round(pnl_pts * (multiplier / lot_size) * pos_qty - 40.0, 2),
+                                "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
                             }
                         )
                         if ENABLE_PULLBACK_REENTRY:
@@ -1508,7 +1532,7 @@ class MCXIchimokuStrategy:
                             "exit_reason": "STRUCTURAL_EXIT",
                             "entry_price": entry_p,
                             "exit_price": close,
-                            "net_pnl": round(pnl_pts * (multiplier / lot_size) * pos_qty - 40.0, 2),
+                            "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
                         }
                     )
                 return
@@ -1646,7 +1670,7 @@ class MCXIchimokuStrategy:
             )
             if res:
                 fill_p = res.get("fill_price", close)
-                verified_qty = res.get("quantity", LOTS * lot_size)
+                verified_qty = res.get("quantity", LOTS if MCX_ORDER_QTY_MODE != "UNITS" else LOTS * lot_size)
                 self.state_manager.save_position(
                     contract,
                     {
@@ -1685,7 +1709,7 @@ class MCXIchimokuStrategy:
             )
             if res:
                 fill_p = res.get("fill_price", close)
-                verified_qty = res.get("quantity", LOTS * lot_size)
+                verified_qty = res.get("quantity", LOTS if MCX_ORDER_QTY_MODE != "UNITS" else LOTS * lot_size)
                 self.state_manager.save_position(
                     contract,
                     {
@@ -1859,9 +1883,11 @@ def run_verification_test() -> bool:
     print("  [+] Thread-Safe Atomic State Persistence verified.")
 
     # 5. Test Lot Sizing
+    assert MCX_COMMODITY_SPECS["GOLDTEN"]["exchange_lot_size"] == 1
     assert MCX_COMMODITY_SPECS["GOLDM"]["exchange_lot_size"] == 100
     assert MCX_COMMODITY_SPECS["CRUDEOILM"]["exchange_lot_size"] == 10
-    print("  [+] Verified Exchange Lot Sizes (GOLDM: 100, CRUDEOILM: 10) verified.")
+    assert MCX_ORDER_QTY_MODE == "LOTS"
+    print("  [+] Verified Exchange Lot Sizes (GOLDTEN: 1, GOLDM: 100, CRUDEOILM: 10) & LOTS qty mode verified.")
 
     print("\n✅ ALL REMEDIATED ICHIMOKU MCX TESTS PASSED.")
     return True
@@ -1869,7 +1895,7 @@ def run_verification_test() -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description="MCX Traditional Ichimoku Production Strategy Engine")
-    parser.add_argument("--symbols", type=str, default="GOLDM,CRUDEOILM", help="Comma-separated MCX commodities")
+    parser.add_argument("--symbols", type=str, default="GOLDTEN,CRUDEOILM", help="Comma-separated MCX commodities")
     parser.add_argument("--once", action="store_true", help="Execute single cycle and exit")
     parser.add_argument("--test", action="store_true", help="Run automated verification test suite")
     parser.add_argument("--poll", type=int, default=60, help="Poll interval in seconds")
