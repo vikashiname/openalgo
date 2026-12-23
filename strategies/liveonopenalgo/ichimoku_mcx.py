@@ -728,6 +728,7 @@ class MCXIchimokuStrategy:
         self.state_manager = PersistentStateManager(state_file)
         self.is_running = True
         self.active_contracts: Dict[str, str] = {}
+        self.htf_status: Dict[str, Dict[str, Any]] = {}
         self.verified_lot_sizes: Dict[str, int] = {}
         self.candle_cache: Dict[str, pd.DataFrame] = {}
         self.client = None
@@ -1178,6 +1179,76 @@ class MCXIchimokuStrategy:
         self.candle_cache[symbol] = df_completed
         return df_completed
 
+    def fetch_1d_candles(self, symbol: str, lookback_days: int = 220) -> Optional[pd.DataFrame]:
+        """
+        Fetches completed daily (1D) candles from OpenAlgo API for causal HTF regime classification.
+        220 calendar days yields ~155+ completed daily bars (well above the 78-bar Senkou B + displacement floor).
+        Drops today's forming daily candle strictly.
+        """
+        contract = self.active_contracts.get(symbol, symbol)
+        now = get_current_ist()
+        if not self.is_host_reachable or not self.api_key:
+            return None
+
+        start_date = (now - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+        end_date = now.strftime("%Y-%m-%d")
+        try:
+            url = f"{self.host.rstrip('/')}/api/v1/history"
+            payload = {
+                "apikey": self.api_key,
+                "symbol": contract,
+                "exchange": EXCHANGE,
+                "interval": "D",
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+            r = self._post_readonly_with_retry(url, payload, timeout=20, retries=2)
+            if r.status_code != 200:
+                logger.error(f"[FAIL-CLOSED] 1D history HTTP {r.status_code} for {symbol} ({contract}).")
+                return None
+            data = r.json().get("data", [])
+            if not data:
+                logger.warning(f"🛑 [FAIL-CLOSED] Empty 1D history received for {symbol} ({contract}).")
+                return None
+            df_live = pd.DataFrame(data)
+        except Exception as e:
+            logger.error(f"[FAIL-CLOSED] 1D history fetch error for {symbol} ({contract}): {e}")
+            return None
+
+        df_live.columns = [str(c).strip().lower() for c in df_live.columns]
+        if "timestamp" in df_live.columns:
+            if pd.api.types.is_numeric_dtype(df_live["timestamp"]):
+                df_live["timestamp"] = pd.to_datetime(df_live["timestamp"], unit="s", utc=True).dt.tz_convert(IST)
+            else:
+                df_live["timestamp"] = pd.to_datetime(df_live["timestamp"])
+                if df_live["timestamp"].dt.tz is None:
+                    df_live["timestamp"] = df_live["timestamp"].dt.tz_localize(IST)
+                else:
+                    df_live["timestamp"] = df_live["timestamp"].dt.tz_convert(IST)
+            df_live = df_live.set_index("timestamp")
+        elif not isinstance(df_live.index, pd.DatetimeIndex):
+            df_live.index = pd.to_datetime(df_live.index)
+            if df_live.index.tz is None:
+                df_live.index = df_live.index.tz_localize(IST)
+            else:
+                df_live.index = df_live.index.tz_convert(IST)
+        elif df_live.index.tz is None:
+            df_live.index = df_live.index.tz_localize(IST)
+        else:
+            df_live.index = df_live.index.tz_convert(IST)
+
+        df_live = df_live.sort_index()
+        for col in ["open", "high", "low", "close"]:
+            if col in df_live.columns:
+                df_live[col] = df_live[col].astype(float)
+
+        today_start = pd.Timestamp(now).normalize()
+        df_completed = df_live[df_live.index < today_start].copy()
+        if df_completed.empty:
+            logger.warning(f"🛑 [FAIL-CLOSED] No completed 1D candles found for {symbol} ({contract}).")
+            return None
+        return df_completed
+
     def place_order(
         self,
         symbol: str,
@@ -1565,7 +1636,18 @@ class MCXIchimokuStrategy:
 
         # Compute HTF Consensuses for Fresh Entry Filter
         df_4h = resample_ohlcv(df_1h, "4h")
-        df_1d = resample_ohlcv(df_1h, "1D")
+        df_1d = self.fetch_1d_candles(symbol)
+        if df_1d is None or df_1d.empty:
+            logger.warning(
+                f"⚠️ [HTF 1D FALLBACK] Could not fetch dedicated 1D history for {symbol}; "
+                f"falling back to resampled 1H (likely < 78 bars)."
+            )
+            df_1d = resample_ohlcv(df_1h, "1D")
+
+        if len(df_4h) < 78:
+            logger.warning(f"⚠️ [HTF DEPTH WARNING] {symbol} has only {len(df_4h)} 4H bars (< 78 required). 4H regime forced Neutral_Chop.")
+        if len(df_1d) < 78:
+            logger.warning(f"⚠️ [HTF DEPTH WARNING] {symbol} has only {len(df_1d)} 1D bars (< 78 required). 1D regime forced Neutral_Chop.")
 
         reg_4h, dir_4h, _ = classify_htf_regime(df_4h)
         reg_1d, dir_1d, _ = classify_htf_regime(df_1d)
@@ -1594,6 +1676,24 @@ class MCXIchimokuStrategy:
 
         bull_trigger = bull_state and not prev_bull
         bear_trigger = bear_state and not prev_bear
+
+        self.htf_status[symbol] = {
+            "contract": contract,
+            "last_bar": candle_ts,
+            "bars_1h": len(df_1h),
+            "bars_4h": len(df_4h),
+            "bars_1d": len(df_1d),
+            "regime_4h": reg_4h,
+            "regime_1d": reg_1d,
+            "htf_bull_gate": htf_bull_gate,
+            "htf_bear_gate": htf_bear_gate,
+        }
+        logger.info(
+            f"📊 [HTF STATUS] {symbol} ({contract}) | bar={candle_ts} | "
+            f"bars(1h/4h/1d)={len(df_1h)}/{len(df_4h)}/{len(df_1d)} | "
+            f"4H={reg_4h} | 1D={reg_1d} | bull_gate={htf_bull_gate} bear_gate={htf_bear_gate} | "
+            f"state(L/S)={bull_state}/{bear_state} trigger(L/S)={bull_trigger}/{bear_trigger}"
+        )
 
         # -------------------------------------------------------------
         # 2. Check Fresh Entries or Pullback Re-entries (Flat State)
@@ -1745,6 +1845,8 @@ class MCXIchimokuStrategy:
             "open_contracts": list(self.state_manager.state.get("tracked_positions", {}).keys()),
             "pullback_watches": self.state_manager.state.get("pullback_watch", {}),
             "verified_lot_sizes": self.verified_lot_sizes,
+            "order_qty_mode": MCX_ORDER_QTY_MODE,
+            "htf_status": self.htf_status,
         }
         # Atomic heartbeat persistence via temp file + replace
         tmp_hb = HEARTBEAT_FILE_PATH.with_name(f"{HEARTBEAT_FILE_PATH.stem}_{uuid.uuid4().hex}.tmp")
