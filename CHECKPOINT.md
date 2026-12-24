@@ -22,9 +22,9 @@
   - `banknifty_options_historical.parquet`: `2,843,392` rows (`2019-02-11` → `2026-12-23`; `2,832,373` active quotes loaded)
   - `backtesting/oi/data/normalized/BANKNIFTY_continuous.parquet`: `1,227` rows (`2022-01-03` → `2026-12-23`)
   - `banknifty_covered_call/data/india_vix_historical.parquet`: `1,459` rows (`2021-01-04` → `2026-12-22`)
-- **Updated Empirical Scorecard (`2022-01-03` → `2026-12-23`):**
-  - **V2.2.0 (Regime-Confirmed):** **`₹197,457.29`** (`49.36%` RoC), `31` campaigns (`18W/13L`, `58.06% WR`), **`2.07 PF`**, MaxDD **`₹102,199.73 (18.71%)`**, Calmar **`1.93`**, 2026 **`+₹16,444.90`**
-  - **V2.1.0 (Baseline Unfiltered):** `₹80,932.58` *(down from `₹107,189.34`)*, `50` campaigns (`26W/24L`, `52.00% WR`), `1.18 PF`, MaxDD `₹218,496.68 (35.12%)`, Calmar `0.37`, 2026 `-₹34,751.18`
+- **Updated Empirical Scorecard (`2022-01-03` → `2026-12-23`, aligned `min_entry_dte = 15` matching production `DEFAULT_MIN_ENTRY_DTE`):**
+  - **V2.2.0 (Regime-Confirmed, `min_dte=15`):** **`₹287,182`** (`9,512 pts`), `34` campaigns (`58.8% WR`), **`2.48 PF`**, MaxDD **`₹102,200`**, Calmar **`2.81`**, OOS 2025–26 **`₹200,984`** *(at `min_dte=20`: `₹197,457.29`, `31` campaigns, `58.06% WR`, `2.07 PF`, `1.93 Calmar`; the `+₹89.7k` gap is driven by 1 rally: `2026-11-05` `+₹98,373`)*
+  - **V2.1.0 (Baseline Unfiltered, `min_dte=15`):** `₹220,258` (`5,973 pts`), `61` campaigns (`52.5% WR`), `1.44 PF`, MaxDD `₹196,731`, Calmar `1.12` *(at `min_dte=20`: `₹80,932.58`, `50` campaigns, `1.18 PF`, `0.37 Calmar`)*
   - **Dec 2026 OOS Check:** V2.1.0 entered `2026-11-26` @ `64,000` (`+8.49%` above EMA40) and exited `2026-12-22` @ `63,000` for **`-₹28,974.04`** (all 4 quotes verified `EMPIRICAL`). V2.2.0 **stayed flat (`₹0` DD)** due to the `+3.5%` overextension cap.
 
 ### C. BANKNIFTY Phase 2 Research Verdict — **REJECTED / CLOSED (Dec 24)**

@@ -114,7 +114,7 @@ def run_strategy_simulation(
     safe_roll_down: bool = True,
     max_m2m_loss_cap: Optional[float] = 30000.0,
     harvest_decay_pct: float = 0.75,
-    min_entry_dte: int = 20,
+    min_entry_dte: int = 15,  # Aligned with production DEFAULT_MIN_ENTRY_DTE = 15
     max_entry_dte: int = 35,
     roll_dte: int = 10,
     enable_regime_filter: bool = False,
