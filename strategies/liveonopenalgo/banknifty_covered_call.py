@@ -49,16 +49,17 @@ REGIME-CONFIRMED ARCHITECTURE (V2.2.0):
      - Crash-safe atomic state JSON persistence across restarts
 
 ================================================================================
-FULL-CYCLE PERFORMANCE SPECIFICATION (2022–2026):
+FULL-CYCLE PERFORMANCE SPECIFICATION (2022-01-03 to 2026-12-23, min_entry_dte=15):
 ================================================================================
-  • Net Realized P&L: ₹197,457.29 (+49.36% RoC on ₹4,00,000 Capital Base)
-  • Outperformance: +₹90,267.95 (+84.2% gain over Unfiltered Baseline V2.1.0)
-  • 2024 Sideways Churn Reduction: 2024 loss cut by +₹62,740 (from -₹96.4k to -₹33.7k)
-  • Profit Factor: 2.07 (vs 1.25 in V2.1.0)
-  • Max MTM Drawdown: ₹102,199.73 (18.71%) — cut in half from 35.12%
-  • Calmar Ratio: 1.93 (vs 0.49 in V2.1.0, a 4x efficiency leap)
-  • Worst Single Campaign MAE: -₹41,122.46 (vs -₹65,649.32)
-  • Total Trade Sessions: 1,210 sessions (59 Calendar Expiry Cycles)
+  • Net Realized P&L: ₹287,181.78 (+71.80% RoC on ₹4,00,000 Capital Base)
+  • Outperformance: +₹66,923.41 (+30.4% vs Unfiltered Baseline V2.1.0: ₹220,258.37)
+  • 2024 Sideways Churn Reduction: 2024 loss cut by +₹76,138 (from -₹109.9k to -₹33.7k)
+  • Profit Factor: 2.48 (vs 1.44 in V2.1.0) | Win Rate: 58.82% (34 campaigns: 20W/14L)
+  • Max MTM Drawdown: ₹102,199.73 (19.01%) — vs ₹196,730.53 (32.25%) in V2.1.0
+  • Calmar Ratio: 2.81 (vs 1.12 in V2.1.0) | Worst Campaign MAE: -₹41,122.46
+  • Total Trade Sessions: 1,227 sessions (empirical NSE Bhavcopy through 2026-12-23)
+  • Note (min_entry_dte=20 comparison): ₹197,457.29 (PF 2.07, Calmar 1.93, 31 campaigns)
+    vs V2.1.0 ₹80,932.58 (PF 1.18, Calmar 0.37); +₹89.7k gap driven by 2026-11-05 (+₹98.4k).
 ================================================================================
 """
 
