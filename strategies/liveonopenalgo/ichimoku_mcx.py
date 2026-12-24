@@ -361,6 +361,20 @@ def is_mcx_trading_time(now_dt: Optional[datetime] = None) -> Tuple[bool, str]:
     return False, "HOURS_CLOSED"
 
 
+MCX_OPEN_SETTLE_MINUTES = int(os.getenv("MCX_OPEN_SETTLE_MINUTES", "2"))
+
+
+def is_mcx_opening_buffer(now_dt: Optional[datetime] = None, settle_minutes: int = MCX_OPEN_SETTLE_MINUTES) -> bool:
+    """True during the first `settle_minutes` of MCX session (09:00 - 09:02 IST) when spreads are widest."""
+    if settle_minutes <= 0:
+        return False
+    now = now_dt or get_current_ist()
+    if now.weekday() >= 5:
+        return False
+    m = now.hour * 60 + now.minute
+    return (9 * 60) <= m < (9 * 60 + settle_minutes)
+
+
 def get_seconds_to_next_candle_boundary(now_dt: Optional[datetime] = None, buffer_seconds: int = 5) -> float:
     now = now_dt or get_current_ist()
     next_hour = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
@@ -1514,7 +1528,9 @@ class MCXIchimokuStrategy:
                 if res:
                     self.state_manager.remove_position(contract)
                     self.state_manager.clear_pullback_watch(symbol)  # Re-entry strictly barred on stop-out
-                    pnl_pts = (stop_p - entry_p) if pos_dir == 1 else (entry_p - stop_p)
+                    exit_fill = float(res.get("fill_price") or stop_p)
+                    pnl_pts = (exit_fill - entry_p) if pos_dir == 1 else (entry_p - exit_fill)
+                    gross_pnl = round(pnl_pts * pnl_scale, 2)
                     self.state_manager.record_completed_trade(
                         {
                             "symbol": symbol,
@@ -1522,8 +1538,11 @@ class MCXIchimokuStrategy:
                             "direction": pos["direction"],
                             "exit_reason": "STOP_LOSS",
                             "entry_price": entry_p,
-                            "exit_price": stop_p,
-                            "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
+                            "exit_price": exit_fill,
+                            "reference_exit_price": stop_p,
+                            "order_id": res.get("orderid"),
+                            "gross_pnl": gross_pnl,
+                            "net_pnl": round(gross_pnl - 40.0, 2),
                         }
                     )
                 return
@@ -1547,7 +1566,9 @@ class MCXIchimokuStrategy:
                     )
                     if res:
                         self.state_manager.remove_position(contract)
-                        pnl_pts = (target_p - entry_p) if pos_dir == 1 else (entry_p - target_p)
+                        exit_fill = float(res.get("fill_price") or target_p)
+                        pnl_pts = (exit_fill - entry_p) if pos_dir == 1 else (entry_p - exit_fill)
+                        gross_pnl = round(pnl_pts * pnl_scale, 2)
                         self.state_manager.record_completed_trade(
                             {
                                 "symbol": symbol,
@@ -1555,8 +1576,11 @@ class MCXIchimokuStrategy:
                                 "direction": pos["direction"],
                                 "exit_reason": "TARGET_REACHED_1_75R",
                                 "entry_price": entry_p,
-                                "exit_price": target_p,
-                                "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
+                                "exit_price": exit_fill,
+                                "reference_exit_price": target_p,
+                                "order_id": res.get("orderid"),
+                                "gross_pnl": gross_pnl,
+                                "net_pnl": round(gross_pnl - 40.0, 2),
                             }
                         )
                         if ENABLE_PULLBACK_REENTRY:
@@ -1565,21 +1589,27 @@ class MCXIchimokuStrategy:
                                 {
                                     "target_exited_dir": pos_dir,
                                     "exit_time": candle_ts,
-                                    "target_exit_price": target_p,
+                                    "target_exit_price": exit_fill,
                                     "bars_since_exit": 0,
                                 },
                             )
                             logger.info(
                                 f"👀 [PULLBACK WATCH] Activated for {symbol} "
-                                f"(Direction: {pos['direction']}, Target Exit: {target_p:.2f}, 1.75R Banked)."
+                                f"(Direction: {pos['direction']}, Target Exit: {exit_fill:.2f}, 1.75R Banked)."
                             )
                     return
 
-            # C. Bar Close Structural Exit
+            # C. Bar Close Structural Exit (deferred during opening 2-min spread buffer; hard stops/targets stay active)
             struct_exit = (pos_dir == 1 and (close < kijun or tenkan < kijun)) or (
                 pos_dir == -1 and (close > kijun or tenkan > kijun)
             )
             if struct_exit:
+                if is_mcx_opening_buffer():
+                    logger.info(
+                        f"⏳ [OPEN BUFFER] Deferring structural exit for {contract} during first "
+                        f"{MCX_OPEN_SETTLE_MINUTES}m of MCX open (09:00-09:{MCX_OPEN_SETTLE_MINUTES:02d} IST) to avoid thin opening spreads."
+                    )
+                    return
                 logger.info(f"📉 [STRUCTURAL EXIT] {contract} Hosoda Equilibrium Breakdown on Bar Close.")
                 action = "SELL" if pos_dir == 1 else "BUY"
                 res = self.place_order(
@@ -1594,7 +1624,9 @@ class MCXIchimokuStrategy:
                 if res:
                     self.state_manager.remove_position(contract)
                     self.state_manager.clear_pullback_watch(symbol)
-                    pnl_pts = (close - entry_p) if pos_dir == 1 else (entry_p - close)
+                    exit_fill = float(res.get("fill_price") or close)
+                    pnl_pts = (exit_fill - entry_p) if pos_dir == 1 else (entry_p - exit_fill)
+                    gross_pnl = round(pnl_pts * pnl_scale, 2)
                     self.state_manager.record_completed_trade(
                         {
                             "symbol": symbol,
@@ -1602,8 +1634,11 @@ class MCXIchimokuStrategy:
                             "direction": pos["direction"],
                             "exit_reason": "STRUCTURAL_EXIT",
                             "entry_price": entry_p,
-                            "exit_price": close,
-                            "net_pnl": round(pnl_pts * pnl_scale - 40.0, 2),
+                            "exit_price": exit_fill,
+                            "reference_exit_price": close,
+                            "order_id": res.get("orderid"),
+                            "gross_pnl": gross_pnl,
+                            "net_pnl": round(gross_pnl - 40.0, 2),
                         }
                     )
                 return
@@ -1613,6 +1648,14 @@ class MCXIchimokuStrategy:
         # -------------------------------------------------------------
         # 2. Check Fresh Entries or Pullback Re-entries (Flat State Only)
         # -------------------------------------------------------------
+        # Safety gate: block new entries during opening 2-min spread buffer (do NOT mark candle processed)
+        if is_mcx_opening_buffer():
+            logger.info(
+                f"⏳ [OPEN BUFFER] Deferring entry evaluation for {symbol} during first "
+                f"{MCX_OPEN_SETTLE_MINUTES}m of MCX open (09:00-09:{MCX_OPEN_SETTLE_MINUTES:02d} IST)."
+            )
+            return
+
         # Safety gate: block new entries if broker reconciliation discrepancy is active
         if self.has_reconciliation_discrepancy:
             logger.warning(

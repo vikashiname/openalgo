@@ -17,6 +17,12 @@ import pandas as pd
 import pytest
 import requests
 
+_TEST_RUNTIME_DIR = Path(tempfile.gettempdir()) / "openalgo_test_ichimoku_mcx"
+_TEST_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("LOG_FILE", str(_TEST_RUNTIME_DIR / "ichimoku_mcx.log"))
+os.environ.setdefault("HEARTBEAT_FILE", str(_TEST_RUNTIME_DIR / "ichimoku_mcx_heartbeat.json"))
+os.environ.setdefault("STATE_FILE", str(_TEST_RUNTIME_DIR / "ichimoku_mcx_state.json"))
+
 from strategies.liveonopenalgo.ichimoku_mcx import (
     IST,
     MCX_COMMODITY_SPECS,
@@ -458,7 +464,8 @@ class TestVerifiedFillOrderLifecycle:
             assert res is not None
             assert res["status"] == "success"
             assert res["fill_price"] == 121500.0
-            assert res["quantity"] == 100
+            expected_qty = 100 if os.getenv("MCX_ORDER_QTY_MODE", "LOTS").upper() == "UNITS" else 1
+            assert res["quantity"] == expected_qty
 
 
 # ==============================================================================
